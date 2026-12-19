@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.AndroidViewModel
@@ -283,8 +284,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun launchWholphin(): Boolean {
+    fun launchWholphin(item: MediaItem? = null): Boolean {
         val context = getApplication<Application>()
+        if (item != null) {
+            // Wholphin IntentService reads itemId/position from the intent data query and
+            // handles its documented PLAYBACK action (manifest: scheme wholphin).
+            val data = Uri.parse("wholphin://play").buildUpon()
+                .appendQueryParameter("itemId", item.id)
+                .apply { if (item.positionMs > 0L) appendQueryParameter("position", item.positionMs.toString()) }
+                .build()
+            val deepLink = Intent(WHOLPHIN_PLAYBACK_ACTION).apply {
+                setPackage(WHOLPHIN_PACKAGE)
+                this.data = data
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(deepLink)
+                return true
+            } catch (_: Exception) {
+                // fall through to normal app launch
+            }
+        }
         val intent = context.packageManager.getLaunchIntentForPackage(WHOLPHIN_PACKAGE) ?: return false
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
@@ -357,6 +377,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     companion object {
         const val WHOLPHIN_PACKAGE = "com.github.damontecres.wholphin"
+        const val WHOLPHIN_PLAYBACK_ACTION = "com.github.damontecres.wholphin.PLAYBACK"
         const val JELLYFIN_PACKAGE = "org.jellyfin.androidtv"
     }
 }

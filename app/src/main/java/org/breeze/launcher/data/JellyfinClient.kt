@@ -23,6 +23,7 @@ data class MediaItem(
     val primaryImageUrl: String,
     val backdropImageUrl: String,
     val progress: Float?,
+    val positionMs: Long,
     val type: String,
 )
 
@@ -158,6 +159,8 @@ class JellyfinClient(
             primary
         }
 
+        val positionMs = if (positionTicks > 0L) positionTicks / 10_000L else 0L
+
         return MediaItem(
             id = id,
             title = name,
@@ -166,6 +169,7 @@ class JellyfinClient(
             primaryImageUrl = primary,
             backdropImageUrl = backdrop,
             progress = progress,
+            positionMs = positionMs,
             type = type,
         )
     }

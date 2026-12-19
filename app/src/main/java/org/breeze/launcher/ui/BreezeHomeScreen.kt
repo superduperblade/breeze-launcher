@@ -194,8 +194,8 @@ private fun HomeContent(
                         imageToken = ui.imageToken,
                         firstFocus = firstFocus.takeIf { firstRow == "resume" },
                         onFocus = { focusedItem = it },
-                        onClick = {
-                            if (!viewModel.launchWholphin()) {
+                        onClick = { item ->
+                            if (!viewModel.launchWholphin(item)) {
                                 Toast.makeText(context, "Wholphin is not installed", Toast.LENGTH_SHORT).show()
                             }
                         },
@@ -212,8 +212,8 @@ private fun HomeContent(
                         imageToken = ui.imageToken,
                         firstFocus = firstFocus.takeIf { firstRow == "latest" },
                         onFocus = { focusedItem = it },
-                        onClick = {
-                            if (!viewModel.launchWholphin()) {
+                        onClick = { item ->
+                            if (!viewModel.launchWholphin(item)) {
                                 Toast.makeText(context, "Wholphin is not installed", Toast.LENGTH_SHORT).show()
                             }
                         },

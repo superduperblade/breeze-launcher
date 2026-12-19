@@ -25,6 +25,7 @@ import org.breeze.launcher.data.MediaItem
 import org.breeze.launcher.data.ProfileStore
 import org.breeze.launcher.data.SecureTokenStore
 import org.breeze.launcher.ui.theme.BreezeThemeMode
+import org.breeze.launcher.update.AppUpdateManager
 import java.util.UUID
 
 data class AppEntry(
@@ -60,6 +61,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val profileStore = ProfileStore(application)
     private val tokenStore = SecureTokenStore(application)
     private val client = JellyfinClient(profileStore.deviceId())
+    private val updateManager = AppUpdateManager(application)
 
     private val _uiState = MutableStateFlow(LauncherUiState())
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
@@ -78,6 +80,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
         loadApps()
         refresh()
+        checkAppUpdates(force = false, report = false)
     }
 
     fun setThemeMode(mode: BreezeThemeMode) {
@@ -88,11 +91,48 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setAutoUpdateWholphin(enabled: Boolean) {
         profileStore.setAutoUpdateEnabled(WHOLPHIN_PACKAGE, enabled)
         _uiState.update { it.copy(autoUpdateWholphin = enabled) }
+        if (enabled) checkAppUpdates(force = true, report = false)
     }
 
     fun setAutoUpdateJellyfin(enabled: Boolean) {
         profileStore.setAutoUpdateEnabled(JELLYFIN_PACKAGE, enabled)
         _uiState.update { it.copy(autoUpdateJellyfin = enabled) }
+        if (enabled) checkAppUpdates(force = true, report = false)
+    }
+
+    fun checkAppUpdatesNow() {
+        checkAppUpdates(force = true, report = true)
+    }
+
+    private fun checkAppUpdates(force: Boolean, report: Boolean) {
+        val state = _uiState.value
+        if (!state.autoUpdateWholphin && !state.autoUpdateJellyfin) {
+            if (report) {
+                _uiState.update { it.copy(message = "Enable auto-update for Wholphin or Jellyfin first") }
+            }
+            return
+        }
+        viewModelScope.launch {
+            if (report) {
+                _uiState.update { it.copy(message = "Checking GitHub Releases for app updates...") }
+            }
+            val results = updateManager.checkForUpdates(
+                wholphin = state.autoUpdateWholphin,
+                jellyfin = state.autoUpdateJellyfin,
+                force = force,
+            )
+            if (report) {
+                val summary = results.joinToString(" \u00B7 ") { result ->
+                    val label = when (result.packageName) {
+                        WHOLPHIN_PACKAGE -> "Wholphin"
+                        JELLYFIN_PACKAGE -> "Jellyfin"
+                        else -> result.packageName
+                    }
+                    "$label: ${result.message}"
+                }
+                _uiState.update { it.copy(message = summary) }
+            }
+        }
     }
 
     fun openSettings() {

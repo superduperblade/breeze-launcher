@@ -146,6 +146,9 @@ fun SettingsOverlay(
                 Button(onClick = { viewModel.setAutoUpdateJellyfin(!ui.autoUpdateJellyfin) }) {
                     Text("Jellyfin auto-update: ${if (ui.autoUpdateJellyfin) "On" else "Off"}")
                 }
+                Button(onClick = { viewModel.checkAppUpdatesNow() }) {
+                    Text("Check now")
+                }
             }
 
             SectionTitle("Profiles", palette)

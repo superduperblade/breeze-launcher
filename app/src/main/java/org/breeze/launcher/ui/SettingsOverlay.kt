@@ -126,6 +126,22 @@ fun SettingsOverlay(
                 )
             }
 
+            SectionTitle("First-boot setup", palette)
+            Text(
+                text = if (ui.setupCompleted) {
+                    "Setup is complete. You can revisit the Breeze setup wizard any time to change language, network, display, audio, Jellyfin or profile settings."
+                } else {
+                    "The Breeze setup wizard has not been completed yet."
+                },
+                color = palette.textSecondary,
+                fontSize = 14.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { viewModel.openSetupWizard() }) {
+                    Text(if (ui.setupCompleted) "Revisit setup wizard" else "Open setup wizard")
+                }
+            }
+
             SectionTitle("Appearance", palette)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BreezeThemeMode.entries.forEachIndexed { index, mode ->

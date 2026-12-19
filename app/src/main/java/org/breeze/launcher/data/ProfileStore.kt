@@ -36,6 +36,59 @@ class ProfileStore(context: Context) {
         prefs.edit().putBoolean("auto_update_$packageName", enabled).apply()
     }
 
+    fun setupCompleted(): Boolean = prefs.getBoolean("setup_completed", false)
+
+    fun setupSkipped(): Boolean = prefs.getBoolean("setup_skipped", false)
+
+    fun setSetupCompleted(completed: Boolean, skipped: Boolean) {
+        prefs.edit()
+            .putBoolean("setup_completed", completed)
+            .putBoolean("setup_skipped", skipped)
+            .apply()
+    }
+
+    fun setupLanguageTag(): String? = prefs.getString("setup_language", null)
+
+    fun setSetupLanguageTag(tag: String) {
+        prefs.edit().putString("setup_language", tag).apply()
+    }
+
+    fun setupTimezone(): String? = prefs.getString("setup_timezone", null)
+
+    fun setSetupTimezone(id: String) {
+        prefs.edit().putString("setup_timezone", id).apply()
+    }
+
+    fun setupDisplayMode(): String = prefs.getString("setup_display_mode", "auto") ?: "auto"
+
+    fun setSetupDisplayMode(mode: String) {
+        prefs.edit().putString("setup_display_mode", mode).apply()
+    }
+
+    fun setupDisplayScale(): Float = prefs.getFloat("setup_display_scale", 1f)
+
+    fun setSetupDisplayScale(scale: Float) {
+        prefs.edit().putFloat("setup_display_scale", scale).apply()
+    }
+
+    fun setupAudioOutput(): String = prefs.getString("setup_audio_output", "auto") ?: "auto"
+
+    fun setSetupAudioOutput(output: String) {
+        prefs.edit().putString("setup_audio_output", output).apply()
+    }
+
+    fun setupWifiSsid(): String = prefs.getString("setup_wifi_ssid", "") ?: ""
+
+    fun setSetupWifiSsid(ssid: String) {
+        prefs.edit().putString("setup_wifi_ssid", ssid).apply()
+    }
+
+    fun setupBluetoothDevice(): String = prefs.getString("setup_bt_device", "") ?: ""
+
+    fun setSetupBluetoothDevice(name: String) {
+        prefs.edit().putString("setup_bt_device", name).apply()
+    }
+
     fun deviceId(): String {
         prefs.getString(KEY_DEVICE_ID, null)?.let { return it }
         val id = UUID.randomUUID().toString()

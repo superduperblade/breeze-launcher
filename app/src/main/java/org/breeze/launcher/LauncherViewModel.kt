@@ -1,11 +1,14 @@
 package org.breeze.launcher
 
+import android.app.AlarmManager
 import android.app.Application
+import android.app.LocaleManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.LocaleList
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -56,6 +59,16 @@ data class LauncherUiState(
     val autoUpdateWholphin: Boolean = true,
     val autoUpdateJellyfin: Boolean = true,
     val sideloadingEnabled: Boolean = true,
+    val setupCompleted: Boolean = false,
+    val setupSkipped: Boolean = false,
+    val wizardOpen: Boolean = false,
+    val setupLanguageTag: String = "en-US",
+    val setupTimezone: String = "",
+    val setupDisplayMode: String = "auto",
+    val setupDisplayScale: Float = 1f,
+    val setupAudioOutput: String = "auto",
+    val setupWifiSsid: String = "",
+    val setupBluetoothDevice: String = "",
 )
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -78,6 +91,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             autoUpdateWholphin = profileStore.autoUpdateEnabled(WHOLPHIN_PACKAGE),
             autoUpdateJellyfin = profileStore.autoUpdateEnabled(JELLYFIN_PACKAGE),
             sideloadingEnabled = profileStore.sideloadingEnabled(),
+            setupCompleted = profileStore.setupCompleted(),
+            setupSkipped = profileStore.setupSkipped(),
+            wizardOpen = !profileStore.setupCompleted(),
+            setupLanguageTag = profileStore.setupLanguageTag() ?: "en-US",
+            setupTimezone = profileStore.setupTimezone() ?: java.util.TimeZone.getDefault().id,
+            setupDisplayMode = profileStore.setupDisplayMode(),
+            setupDisplayScale = profileStore.setupDisplayScale(),
+            setupAudioOutput = profileStore.setupAudioOutput(),
+            setupWifiSsid = profileStore.setupWifiSsid(),
+            setupBluetoothDevice = profileStore.setupBluetoothDevice(),
             home = HomeData(loading = active.jellyfinUserId.isNotBlank()),
         )
         loadApps()
@@ -149,6 +172,100 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 },
             )
         }
+    }
+
+    fun openSetupWizard() {
+        _uiState.update {
+            it.copy(
+                wizardOpen = true,
+                settingsOpen = false,
+                message = null,
+            )
+        }
+    }
+
+    fun closeSetupWizard() {
+        if (_uiState.value.setupCompleted) {
+            _uiState.update { it.copy(wizardOpen = false, message = null) }
+        }
+    }
+
+    fun skipSetup() {
+        completeSetup(skipped = true)
+    }
+
+    fun completeSetup(skipped: Boolean = false) {
+        profileStore.setSetupCompleted(true, skipped)
+        _uiState.update {
+            it.copy(
+                setupCompleted = true,
+                setupSkipped = skipped,
+                wizardOpen = false,
+                message = if (skipped) "Setup skipped - you can change settings any time" else "Breeze OS setup complete",
+            )
+        }
+    }
+
+    fun setSetupLanguageTag(tag: String) {
+        profileStore.setSetupLanguageTag(tag)
+        runCatching {
+            val localeManager = getApplication<Application>().getSystemService(LocaleManager::class.java)
+            localeManager?.applicationLocales = LocaleList.forLanguageTags(tag)
+        }
+        _uiState.update { it.copy(setupLanguageTag = tag) }
+    }
+
+    fun setSetupTimezone(id: String) {
+        profileStore.setSetupTimezone(id)
+        val applied = runCatching {
+            getApplication<Application>().getSystemService(AlarmManager::class.java)?.setTimeZone(id)
+        }.isSuccess
+        _uiState.update {
+            it.copy(
+                setupTimezone = id,
+                message = if (applied) {
+                    "Time zone set to $id"
+                } else {
+                    "Time zone saved as $id (will apply after privileged setup)"
+                },
+            )
+        }
+    }
+
+    fun setSetupDisplayMode(mode: String) {
+        profileStore.setSetupDisplayMode(mode)
+        _uiState.update { it.copy(setupDisplayMode = mode) }
+    }
+
+    fun setSetupDisplayScale(scale: Float) {
+        profileStore.setSetupDisplayScale(scale)
+        _uiState.update { it.copy(setupDisplayScale = scale) }
+    }
+
+    fun setSetupAudioOutput(output: String) {
+        profileStore.setSetupAudioOutput(output)
+        _uiState.update { it.copy(setupAudioOutput = output) }
+    }
+
+    fun setSetupWifiSsid(ssid: String) {
+        profileStore.setSetupWifiSsid(ssid)
+        _uiState.update { it.copy(setupWifiSsid = ssid) }
+    }
+
+    fun setSetupBluetoothDevice(name: String) {
+        profileStore.setSetupBluetoothDevice(name)
+        _uiState.update { it.copy(setupBluetoothDevice = name) }
+    }
+
+    fun renameActiveProfile(name: String): Boolean {
+        val clean = name.trim()
+        if (clean.isBlank()) return false
+        val profile = _uiState.value.activeProfile ?: return false
+        val updated = profile.copy(name = clean)
+        val profiles = _uiState.value.profiles.map { if (it.id == updated.id) updated else it }
+        profileStore.saveProfiles(profiles, updated.id)
+        _uiState.update { it.copy(profiles = profiles, activeProfile = updated) }
+        return true
     }
 
     fun openSettings() {

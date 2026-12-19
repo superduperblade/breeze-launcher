@@ -61,6 +61,7 @@ import org.breeze.launcher.AppEntry
 import org.breeze.launcher.LauncherUiState
 import org.breeze.launcher.LauncherViewModel
 import org.breeze.launcher.data.MediaItem
+import org.breeze.launcher.ui.setup.SetupWizardScreen
 import org.breeze.launcher.ui.theme.BreezePalette
 import org.breeze.launcher.ui.theme.BreezeTheme
 import org.breeze.launcher.ui.theme.paletteFor
@@ -76,10 +77,10 @@ fun BreezeHomeScreen(viewModel: LauncherViewModel = viewModel()) {
     BackHandler(enabled = ui.settingsOpen) { viewModel.closeSettings() }
 
     BreezeTheme(mode = ui.themeMode) {
-        if (ui.settingsOpen) {
-            SettingsOverlay(ui = ui, palette = palette, viewModel = viewModel)
-        } else {
-            HomeContent(ui = ui, palette = palette, viewModel = viewModel)
+        when {
+            ui.wizardOpen -> SetupWizardScreen(ui = ui, palette = palette, viewModel = viewModel)
+            ui.settingsOpen -> SettingsOverlay(ui = ui, palette = palette, viewModel = viewModel)
+            else -> HomeContent(ui = ui, palette = palette, viewModel = viewModel)
         }
     }
 }

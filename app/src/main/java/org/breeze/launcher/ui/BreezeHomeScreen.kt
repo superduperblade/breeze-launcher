@@ -2,6 +2,7 @@
 
 package org.breeze.launcher.ui
 
+import android.view.KeyEvent as AndroidKeyEvent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -40,6 +41,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -117,7 +121,15 @@ private fun HomeContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(palette.backgroundTop, palette.backgroundBottom))),
+            .background(Brush.verticalGradient(listOf(palette.backgroundTop, palette.backgroundBottom)))
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyUp && event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU) {
+                    viewModel.openSettings()
+                    true
+                } else {
+                    false
+                }
+            },
     ) {
         if (featured != null) {
             RemoteImage(

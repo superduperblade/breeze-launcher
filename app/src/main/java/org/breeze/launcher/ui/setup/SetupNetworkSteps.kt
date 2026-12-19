@@ -464,20 +464,6 @@ fun BluetoothSetupStep(
         }
     }
 
-    fun requestEnableBluetooth() {
-        val a = adapter ?: return
-        if (runCatching { a.isEnabled }.getOrDefault(false)) {
-            enabled = true
-            return
-        }
-        val intent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val launched = runCatching { enableLauncher.launch(intent) }.isSuccess
-        if (!launched) {
-            status = "Bluetooth is off and could not be enabled from the wizard. Enable Bluetooth in system settings."
-        }
-    }
-
     fun beginDiscovery() {
         val a = adapter ?: return
         if (!runCatching { a.isEnabled }.getOrDefault(false)) {
@@ -500,6 +486,28 @@ fun BluetoothSetupStep(
                     bondStates[device.address] = device.bondState
                 }
             }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun requestEnableBluetooth() {
+        val a = adapter ?: return
+        if (runCatching { a.isEnabled }.getOrDefault(false)) {
+            enabled = true
+            beginDiscovery()
+            return
+        }
+        val direct = runCatching { a.enable() }.getOrDefault(false)
+        if (direct) {
+            enabled = true
+            beginDiscovery()
+            return
+        }
+        val intent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launched = runCatching { enableLauncher.launch(intent) }.isSuccess
+        if (!launched) {
+            status = "Bluetooth is off and could not be enabled from the wizard. Enable Bluetooth in system settings."
         }
     }
 

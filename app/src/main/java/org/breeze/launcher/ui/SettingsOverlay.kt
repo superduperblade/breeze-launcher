@@ -200,6 +200,24 @@ fun SettingsOverlay(
                 }
             }
 
+            SectionTitle("Phone web remote", palette)
+            Text(
+                text = ui.webRemoteUrl?.let { url ->
+                    "Open $url in a phone browser on the same Wi-Fi network to control Breeze (D-pad, OK, Back, Home, playback and volume)."
+                } ?: "Phone web remote is not running.",
+                color = palette.textSecondary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+            )
+            ui.webRemoteError?.let { error ->
+                Text(text = error, color = Color(0xFFFF9B9B), fontSize = 14.sp)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { viewModel.restartWebRemote() }) {
+                    Text("Restart web remote")
+                }
+            }
+
             SectionTitle("Profiles", palette)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ui.profiles.forEach { profile ->

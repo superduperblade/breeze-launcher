@@ -1,14 +1,20 @@
 package org.breeze.launcher
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.Application
 import android.app.LocaleManager
 import android.content.Intent
+import android.app.AppOpsManager
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.LocaleList
+import android.provider.Settings
+import org.breeze.launcher.remote.BreezeWebRemoteServer
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -69,6 +75,8 @@ data class LauncherUiState(
     val setupAudioOutput: String = "auto",
     val setupWifiSsid: String = "",
     val setupBluetoothDevice: String = "",
+    val webRemoteUrl: String? = null,
+    val webRemoteError: String? = null,
 )
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -76,6 +84,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val tokenStore = SecureTokenStore(application)
     private val client = JellyfinClient(profileStore.deviceId())
     private val updateManager = AppUpdateManager(application)
+    private var webRemoteServer: BreezeWebRemoteServer? = null
 
     private val _uiState = MutableStateFlow(LauncherUiState())
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
@@ -106,6 +115,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         loadApps()
         refresh()
         checkAppUpdates(force = false, report = false)
+        applySideloadingPolicy(_uiState.value.sideloadingEnabled)
+        startWebRemote()
     }
 
     fun setThemeMode(mode: BreezeThemeMode) {
@@ -166,12 +177,117 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             it.copy(
                 sideloadingEnabled = enabled,
                 message = if (enabled) {
-                    "Non-Play APK installs enabled. Enforcement is wired up with the privileged installer in a later phase."
+                    "Non-Play APK installs enabled"
                 } else {
                     "Non-Play APK installs disabled"
                 },
             )
         }
+        applySideloadingPolicy(enabled)
+    }
+
+    /**
+     * Applies the persisted sideloading preference to every installed app that requests
+     * REQUEST_INSTALL_PACKAGES via the AppOps "android:request_install_packages" op.
+     * AppOpsManager.setMode is a hidden platform API; the launcher is a privileged,
+     * platform-signed system app with MANAGE_APP_OPS_MODES in the final image. If the
+     * call is not available (e.g. debug APK before Phase 6 install), failures are ignored
+     * and Settings still exposes the system unknown-sources screen.
+     */
+    private fun applySideloadingPolicy(enabled: Boolean) {
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val appOps = app.getSystemService(AppOpsManager::class.java) ?: return@launch
+                val method = AppOpsManager::class.java.getMethod(
+                    "setMode",
+                    String::class.java,
+                    Integer.TYPE,
+                    String::class.java,
+                    Integer.TYPE,
+                )
+                val mode = if (enabled) AppOpsManager.MODE_ALLOWED else AppOpsManager.MODE_ERRORED
+                val packages = app.packageManager.getInstalledPackages(PackageManager.GET_PERMISSIONS)
+                for (pkg in packages) {
+                    val requested = pkg.requestedPermissions ?: continue
+                    if (!requested.contains(Manifest.permission.REQUEST_INSTALL_PACKAGES)) continue
+                    val appInfo = pkg.applicationInfo ?: continue
+                    runCatching {
+                        method.invoke(
+                            appOps,
+                            "android:request_install_packages",
+                            appInfo.uid,
+                            pkg.packageName,
+                            mode,
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                // Restricted until installed as privileged system app in Phase 6.
+            }
+        }
+    }
+
+    fun restartWebRemote() {
+        startWebRemote()
+    }
+
+    private fun startWebRemote(port: Int = BreezeWebRemoteServer.DEFAULT_PORT) {
+        val app = getApplication<Application>()
+        webRemoteServer?.stop()
+        val ip = localIpv4Address() ?: "<TV-IP>"
+        val server = BreezeWebRemoteServer(app) { name -> launchRemoteApp(name) }
+        val error = server.start(port)
+        webRemoteServer = server
+        _uiState.update {
+            it.copy(
+                webRemoteUrl = if (error == null) "http://$ip:$port" else null,
+                webRemoteError = error,
+            )
+        }
+    }
+
+    private fun localIpv4Address(): String? {
+        return try {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
+            while (interfaces.hasMoreElements()) {
+                val nif = interfaces.nextElement()
+                if (!nif.isUp || nif.isLoopback) continue
+                val addresses = nif.inetAddresses
+                while (addresses.hasMoreElements()) {
+                    val address = addresses.nextElement()
+                    if (address is Inet4Address && !address.isLoopbackAddress) {
+                        return address.hostAddress
+                    }
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun launchRemoteApp(name: String): Boolean {
+        val app = getApplication<Application>()
+        val pkg = when (name.lowercase()) {
+            "wholphin" -> WHOLPHIN_PACKAGE
+            "jellyfin" -> JELLYFIN_PACKAGE
+            else -> return false
+        }
+        val intent = app.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        return try {
+            app.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override fun onCleared() {
+        webRemoteServer?.stop()
+        webRemoteServer = null
+        super.onCleared()
     }
 
     fun openSetupWizard() {
@@ -196,6 +312,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun completeSetup(skipped: Boolean = false) {
         profileStore.setSetupCompleted(true, skipped)
+        runCatching {
+            val resolver = getApplication<Application>().contentResolver
+            Settings.Global.putInt(resolver, Settings.Global.DEVICE_PROVISIONED, 1)
+            Settings.Secure.putInt(resolver, "user_setup_complete", 1)
+            Settings.Secure.putInt(resolver, "tv_user_setup_complete", 1)
+        }
         _uiState.update {
             it.copy(
                 setupCompleted = true,

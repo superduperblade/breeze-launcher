@@ -77,6 +77,7 @@ data class LauncherUiState(
     val setupBluetoothDevice: String = "",
     val webRemoteUrl: String? = null,
     val webRemoteError: String? = null,
+    val ambientIdleEnabled: Boolean = true,
 )
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -110,6 +111,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             setupAudioOutput = profileStore.setupAudioOutput(),
             setupWifiSsid = profileStore.setupWifiSsid(),
             setupBluetoothDevice = profileStore.setupBluetoothDevice(),
+            ambientIdleEnabled = profileStore.ambientIdleEnabled(),
             home = HomeData(loading = active.jellyfinUserId.isNotBlank()),
         )
         loadApps()
@@ -288,6 +290,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         webRemoteServer?.stop()
         webRemoteServer = null
         super.onCleared()
+    }
+
+    fun setAmbientIdleEnabled(enabled: Boolean) {
+        profileStore.setAmbientIdleEnabled(enabled)
+        _uiState.update { it.copy(ambientIdleEnabled = enabled) }
     }
 
     fun openSetupWizard() {

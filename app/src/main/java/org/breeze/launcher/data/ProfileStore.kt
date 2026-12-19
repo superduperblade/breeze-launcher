@@ -36,6 +36,12 @@ class ProfileStore(context: Context) {
         prefs.edit().putBoolean("auto_update_$packageName", enabled).apply()
     }
 
+    fun ambientIdleEnabled(): Boolean = prefs.getBoolean("ambient_idle_enabled", true)
+
+    fun setAmbientIdleEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("ambient_idle_enabled", enabled).apply()
+    }
+
     fun setupCompleted(): Boolean = prefs.getBoolean("setup_completed", false)
 
     fun setupSkipped(): Boolean = prefs.getBoolean("setup_skipped", false)

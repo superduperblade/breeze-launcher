@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import android.os.SystemClock
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -68,6 +69,8 @@ import org.breeze.launcher.ui.theme.paletteFor
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+private const val AmbientIdleScreenTimeoutMs = 5L * 60L * 1000L
+
 @Composable
 fun BreezeHomeScreen(viewModel: LauncherViewModel = viewModel()) {
     val ui by viewModel.uiState.collectAsState()
@@ -76,10 +79,24 @@ fun BreezeHomeScreen(viewModel: LauncherViewModel = viewModel()) {
     // Back closes Settings; when Settings is closed, MainActivity's callback swallows Back.
     BackHandler(enabled = ui.settingsOpen) { viewModel.closeSettings() }
 
+    val lastInteraction by IdleTracker.last.collectAsState()
+    val nowTick by produceState(initialValue = SystemClock.elapsedRealtime()) {
+        while (true) {
+            delay(1_000)
+            value = SystemClock.elapsedRealtime()
+        }
+    }
+    val idle = ui.ambientIdleEnabled && !ui.settingsOpen && !ui.wizardOpen &&
+        (nowTick - lastInteraction >= AmbientIdleScreenTimeoutMs)
+    androidx.compose.runtime.LaunchedEffect(idle) {
+        IdleTracker.ambientActive = idle
+    }
+
     BreezeTheme(mode = ui.themeMode) {
         when {
             ui.wizardOpen -> SetupWizardScreen(ui = ui, palette = palette, viewModel = viewModel)
             ui.settingsOpen -> SettingsOverlay(ui = ui, palette = palette, viewModel = viewModel)
+            idle -> AmbientIdleScreen(palette = palette)
             else -> HomeContent(ui = ui, palette = palette, viewModel = viewModel)
         }
     }

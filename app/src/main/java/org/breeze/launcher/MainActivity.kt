@@ -7,6 +7,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import org.breeze.launcher.ui.BreezeHomeScreen
+import org.breeze.launcher.ui.IdleTracker
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,6 +29,11 @@ class MainActivity : ComponentActivity() {
     // center / Back / Menu. Translate so Compose for TV focus navigation works on
     // Bluetooth controllers without any per-screen handling.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (IdleTracker.ambientActive) {
+            IdleTracker.touch()
+            return true
+        }
+        IdleTracker.touch()
         val mappedKey = when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_DPAD_CENTER
             KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BACK

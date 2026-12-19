@@ -172,6 +172,19 @@ fun SettingsOverlay(
                 }
             }
 
+            SectionTitle("Ambient idle screen", palette)
+            Text(
+                text = "After 5 minutes without a button press on the home screen, Breeze shows a drifting clock and date display. Any remote or controller button wakes it.",
+                color = palette.textSecondary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { viewModel.setAmbientIdleEnabled(!ui.ambientIdleEnabled) }) {
+                    Text("Ambient idle screen: ${if (ui.ambientIdleEnabled) "On" else "Off"}")
+                }
+            }
+
             SectionTitle("Sideloading", palette)
             Text(
                 text = "Allow installing APKs from outside Google Play. The first-boot setup wizard can set this too; changing it here keeps your preference for the built-in installer.",

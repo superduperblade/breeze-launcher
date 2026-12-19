@@ -5,6 +5,8 @@ package org.breeze.launcher.ui
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -62,6 +64,9 @@ fun SettingsOverlay(
     var newPass by remember { mutableStateOf("") }
     val initialProfileCount = remember { ui.profiles.size }
     val context = LocalContext.current
+    val apkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.installUserApk(uri)
+    }
     val firstFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -210,6 +215,19 @@ fun SettingsOverlay(
                     }
                 }) {
                     Text("Open unknown-sources settings")
+                }
+                Button(onClick = {
+                    if (!ui.sideloadingEnabled) {
+                        Toast.makeText(context, "Turn sideloading on first", Toast.LENGTH_SHORT).show()
+                    } else {
+                        runCatching {
+                            apkPicker.launch(arrayOf("application/vnd.android.package-archive"))
+                        }.onFailure {
+                            Toast.makeText(context, "APK file picker is not available", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) {
+                    Text(if (ui.busy) "Installing..." else "Install APK file")
                 }
             }
 

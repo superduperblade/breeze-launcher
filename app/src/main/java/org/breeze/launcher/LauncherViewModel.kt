@@ -2,10 +2,15 @@ package org.breeze.launcher
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.PendingIntent
 import android.app.Application
 import android.app.LocaleManager
+import android.content.Context
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.app.AppOpsManager
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
@@ -13,8 +18,11 @@ import android.os.Build
 import android.os.LocaleList
 import android.provider.Settings
 import org.breeze.launcher.remote.BreezeWebRemoteServer
+import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -290,6 +298,89 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         webRemoteServer?.stop()
         webRemoteServer = null
         super.onCleared()
+    }
+
+    fun installUserApk(uri: Uri) {
+        if (!_uiState.value.sideloadingEnabled) {
+            _uiState.update { it.copy(message = "Enable Non-Play APK installs first") }
+            return
+        }
+        if (_uiState.value.busy) return
+        _uiState.update { it.copy(busy = true, message = "Installing APK...") }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { installUserApkBlocking(uri) }
+            _uiState.update { it.copy(busy = false, message = result) }
+        }
+    }
+
+    private fun installUserApkBlocking(uri: Uri): String {
+        val app = getApplication<Application>()
+        val temp = File(app.cacheDir, "manual_install.apk")
+        temp.delete()
+        return try {
+            val input = app.contentResolver.openInputStream(uri)
+                ?: return "Could not open the selected APK"
+            input.use { source -> temp.outputStream().use { target -> source.copyTo(target) } }
+            val archive = app.packageManager.getPackageArchiveInfo(
+                temp.absolutePath,
+                PackageManager.PackageInfoFlags.of(0),
+            ) ?: return "Selected file is not a valid APK"
+            if (archive.packageName == app.packageName) {
+                return "Refusing to install over the Breeze launcher"
+            }
+            val installer = app.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(archive.packageName)
+                setSize(temp.length())
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+            val sessionId = installer.createSession(params)
+            val session = installer.openSession(sessionId)
+            try {
+                session.openWrite("base.apk", 0L, temp.length()).use { output ->
+                    temp.inputStream().use { it.copyTo(output) }
+                    session.fsync(output)
+                }
+                val action = "${app.packageName}.MANUAL_INSTALL_STATUS.$sessionId"
+                val latch = CountDownLatch(1)
+                var status = PackageInstaller.STATUS_FAILURE
+                var detail: String? = null
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                        status = intent?.getIntExtra(
+                            PackageInstaller.EXTRA_STATUS,
+                            PackageInstaller.STATUS_FAILURE,
+                        ) ?: PackageInstaller.STATUS_FAILURE
+                        detail = intent?.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                        latch.countDown()
+                    }
+                }
+                app.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
+                try {
+                    val pendingIntent = PendingIntent.getBroadcast(
+                        app,
+                        sessionId,
+                        Intent(action).setPackage(app.packageName),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                    )
+                    session.commit(pendingIntent.intentSender)
+                    val finished = latch.await(60, TimeUnit.SECONDS)
+                    if (finished && status == PackageInstaller.STATUS_SUCCESS) {
+                        "Installed ${archive.packageName}"
+                    } else {
+                        "Install failed: ${detail ?: "status $status"}"
+                    }
+                } finally {
+                    runCatching { app.unregisterReceiver(receiver) }
+                }
+            } finally {
+                runCatching { session.close() }
+            }
+        } catch (error: Exception) {
+            "Install failed: ${error.message ?: "error"}"
+        } finally {
+            temp.delete()
+        }
     }
 
     fun setAmbientIdleEnabled(enabled: Boolean) {

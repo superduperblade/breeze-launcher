@@ -22,6 +22,13 @@ class ProfileStore(context: Context) {
         prefs.edit().putString(KEY_THEME, key).apply()
     }
 
+    fun sideloadingEnabled(): Boolean =
+        prefs.getBoolean("sideloading_enabled", true)
+
+    fun setSideloadingEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("sideloading_enabled", enabled).apply()
+    }
+
     fun autoUpdateEnabled(packageName: String): Boolean =
         prefs.getBoolean("auto_update_$packageName", true)
 

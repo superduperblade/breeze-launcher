@@ -2,6 +2,9 @@
 
 package org.breeze.launcher.ui
 
+import android.content.Intent
+import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +30,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -57,6 +61,7 @@ fun SettingsOverlay(
     var newUser by remember { mutableStateOf("") }
     var newPass by remember { mutableStateOf("") }
     val initialProfileCount = remember { ui.profiles.size }
+    val context = LocalContext.current
     val firstFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -148,6 +153,34 @@ fun SettingsOverlay(
                 }
                 Button(onClick = { viewModel.checkAppUpdatesNow() }) {
                     Text("Check now")
+                }
+            }
+
+            SectionTitle("Sideloading", palette)
+            Text(
+                text = "Allow installing APKs from outside Google Play. The first-boot setup wizard can set this too; changing it here keeps your preference for the built-in installer.",
+                color = palette.textSecondary,
+                fontSize = 14.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { viewModel.setSideloadingEnabled(!ui.sideloadingEnabled) }) {
+                    Text("Non-Play APK installs: ${if (ui.sideloadingEnabled) "On" else "Off"}")
+                }
+                Button(onClick = {
+                    try {
+                        context.startActivity(
+                            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    } catch (_: Exception) {
+                        Toast.makeText(
+                            context,
+                            "Unknown-sources settings screen is not available",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }) {
+                    Text("Open unknown-sources settings")
                 }
             }
 

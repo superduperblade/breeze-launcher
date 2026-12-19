@@ -55,6 +55,7 @@ data class LauncherUiState(
     val message: String? = null,
     val autoUpdateWholphin: Boolean = true,
     val autoUpdateJellyfin: Boolean = true,
+    val sideloadingEnabled: Boolean = true,
 )
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -76,6 +77,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             activeProfile = active,
             autoUpdateWholphin = profileStore.autoUpdateEnabled(WHOLPHIN_PACKAGE),
             autoUpdateJellyfin = profileStore.autoUpdateEnabled(JELLYFIN_PACKAGE),
+            sideloadingEnabled = profileStore.sideloadingEnabled(),
             home = HomeData(loading = active.jellyfinUserId.isNotBlank()),
         )
         loadApps()
@@ -132,6 +134,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 _uiState.update { it.copy(message = summary) }
             }
+        }
+    }
+
+    fun setSideloadingEnabled(enabled: Boolean) {
+        profileStore.setSideloadingEnabled(enabled)
+        _uiState.update {
+            it.copy(
+                sideloadingEnabled = enabled,
+                message = if (enabled) {
+                    "Non-Play APK installs enabled. Enforcement is wired up with the privileged installer in a later phase."
+                } else {
+                    "Non-Play APK installs disabled"
+                },
+            )
         }
     }
 

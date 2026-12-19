@@ -6,22 +6,20 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import org.breeze.launcher.ui.BreezeHomeScreen
-import org.breeze.launcher.ui.theme.BreezeTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Back must never close the home screen.
+        // Back must never close the home screen. Settings overlay installs its own
+        // BackHandler and consumes Back while it is open.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = Unit
         })
 
         setContent {
-            BreezeTheme {
-                BreezeHomeScreen()
-            }
+            BreezeHomeScreen()
         }
     }
 }

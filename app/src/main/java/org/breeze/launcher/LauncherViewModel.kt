@@ -1,0 +1,362 @@
+package org.breeze.launcher
+
+import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.os.Build
+import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.breeze.launcher.data.BreezeProfile
+import org.breeze.launcher.data.JellyfinClient
+import org.breeze.launcher.data.JellyfinSession
+import org.breeze.launcher.data.MediaItem
+import org.breeze.launcher.data.ProfileStore
+import org.breeze.launcher.data.SecureTokenStore
+import org.breeze.launcher.ui.theme.BreezeThemeMode
+import java.util.UUID
+
+data class AppEntry(
+    val label: String,
+    val packageName: String,
+    val bitmap: Bitmap?,
+    val intent: Intent,
+)
+
+data class HomeData(
+    val loading: Boolean = true,
+    val configured: Boolean = false,
+    val resume: List<MediaItem> = emptyList(),
+    val latest: List<MediaItem> = emptyList(),
+    val error: String? = null,
+)
+
+data class LauncherUiState(
+    val themeMode: BreezeThemeMode = BreezeThemeMode.GLASS_DARK,
+    val profiles: List<BreezeProfile> = emptyList(),
+    val activeProfile: BreezeProfile? = null,
+    val imageToken: String? = null,
+    val home: HomeData = HomeData(),
+    val apps: List<AppEntry> = emptyList(),
+    val settingsOpen: Boolean = false,
+    val busy: Boolean = false,
+    val message: String? = null,
+    val autoUpdateWholphin: Boolean = true,
+    val autoUpdateJellyfin: Boolean = true,
+)
+
+class LauncherViewModel(application: Application) : AndroidViewModel(application) {
+    private val profileStore = ProfileStore(application)
+    private val tokenStore = SecureTokenStore(application)
+    private val client = JellyfinClient(profileStore.deviceId())
+
+    private val _uiState = MutableStateFlow(LauncherUiState())
+    val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
+
+    init {
+        val profiles = profileStore.loadProfiles()
+        val active = profiles.firstOrNull { it.id == profileStore.activeProfileId() } ?: profiles.first()
+        profileStore.saveProfiles(profiles, active.id)
+        _uiState.value = LauncherUiState(
+            themeMode = BreezeThemeMode.fromKey(profileStore.themeModeKey()),
+            profiles = profiles,
+            activeProfile = active,
+            autoUpdateWholphin = profileStore.autoUpdateEnabled(WHOLPHIN_PACKAGE),
+            autoUpdateJellyfin = profileStore.autoUpdateEnabled(JELLYFIN_PACKAGE),
+            home = HomeData(loading = active.jellyfinUserId.isNotBlank()),
+        )
+        loadApps()
+        refresh()
+    }
+
+    fun setThemeMode(mode: BreezeThemeMode) {
+        profileStore.setThemeModeKey(mode.storageKey)
+        _uiState.update { it.copy(themeMode = mode) }
+    }
+
+    fun setAutoUpdateWholphin(enabled: Boolean) {
+        profileStore.setAutoUpdateEnabled(WHOLPHIN_PACKAGE, enabled)
+        _uiState.update { it.copy(autoUpdateWholphin = enabled) }
+    }
+
+    fun setAutoUpdateJellyfin(enabled: Boolean) {
+        profileStore.setAutoUpdateEnabled(JELLYFIN_PACKAGE, enabled)
+        _uiState.update { it.copy(autoUpdateJellyfin = enabled) }
+    }
+
+    fun openSettings() {
+        _uiState.update { it.copy(settingsOpen = true, message = null) }
+    }
+
+    fun closeSettings() {
+        _uiState.update { it.copy(settingsOpen = false, message = null) }
+    }
+
+    fun refresh() {
+        val profile = _uiState.value.activeProfile ?: return
+        if (profile.serverUrl.isBlank() || profile.jellyfinUserId.isBlank()) {
+            _uiState.update {
+                it.copy(imageToken = null, home = HomeData(loading = false, configured = false))
+            }
+            return
+        }
+        val token = tokenStore.load(profile.id)
+        if (token.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(
+                    imageToken = null,
+                    home = HomeData(
+                        loading = false,
+                        configured = true,
+                        error = "Jellyfin session missing - reconnect in Settings",
+                    ),
+                )
+            }
+            return
+        }
+        _uiState.update { it.copy(imageToken = token, home = HomeData(loading = true, configured = true)) }
+        viewModelScope.launch {
+            val session = JellyfinSession(profile.serverUrl, profile.jellyfinUserId, token)
+            val result = runCatching {
+                coroutineScope {
+                    val resume = async(Dispatchers.IO) { client.fetchResume(session) }
+                    val latest = async(Dispatchers.IO) { client.fetchLatest(session) }
+                    resume.await() to latest.await()
+                }
+            }
+            result.onSuccess { pair ->
+                _uiState.update { state ->
+                    if (state.activeProfile?.id != profile.id) {
+                        state
+                    } else {
+                        state.copy(
+                            home = HomeData(
+                                loading = false,
+                                configured = true,
+                                resume = pair.first,
+                                latest = pair.second,
+                            ),
+                        )
+                    }
+                }
+            }.onFailure { error ->
+                _uiState.update { state ->
+                    if (state.activeProfile?.id != profile.id) {
+                        state
+                    } else {
+                        state.copy(
+                            home = HomeData(
+                                loading = false,
+                                configured = true,
+                                error = error.message ?: "Could not load Jellyfin library",
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun saveJellyfin(serverUrl: String, username: String, password: String) {
+        val profile = _uiState.value.activeProfile ?: return
+        if (_uiState.value.busy) return
+        _uiState.update { it.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            val session = client.authenticate(serverUrl, username, password).getOrElse { error ->
+                _uiState.update {
+                    it.copy(busy = false, message = "Login failed: ${error.message ?: "unknown error"}")
+                }
+                return@launch
+            }
+            if (!tokenStore.save(profile.id, session.accessToken)) {
+                _uiState.update { it.copy(busy = false, message = "Could not store the Jellyfin token securely") }
+                return@launch
+            }
+            val updated = profile.copy(
+                serverUrl = session.serverUrl,
+                username = username.trim(),
+                jellyfinUserId = session.userId,
+            )
+            persistActiveProfile(updated)
+            _uiState.update {
+                it.copy(
+                    busy = false,
+                    message = "Connected to Jellyfin as ${username.trim()}",
+                    imageToken = session.accessToken,
+                )
+            }
+            refresh()
+        }
+    }
+
+    fun createProfile(name: String, serverUrl: String, username: String, password: String) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) {
+            _uiState.update { it.copy(message = "Profile name is required") }
+            return
+        }
+        if (_uiState.value.busy) return
+        if (serverUrl.isBlank()) {
+            val profile = BreezeProfile(id = UUID.randomUUID().toString(), name = cleanName)
+            addAndActivateProfile(profile, "Created local profile '$cleanName'")
+            return
+        }
+        if (username.isBlank() || password.isBlank()) {
+            _uiState.update { it.copy(message = "Enter server URL, username and password") }
+            return
+        }
+        _uiState.update { it.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            val session = client.authenticate(serverUrl, username, password).getOrElse { error ->
+                _uiState.update {
+                    it.copy(busy = false, message = "Login failed: ${error.message ?: "unknown error"}")
+                }
+                return@launch
+            }
+            val id = UUID.randomUUID().toString()
+            if (!tokenStore.save(id, session.accessToken)) {
+                _uiState.update { it.copy(busy = false, message = "Could not store the Jellyfin token securely") }
+                return@launch
+            }
+            val profile = BreezeProfile(
+                id = id,
+                name = cleanName,
+                serverUrl = session.serverUrl,
+                username = username.trim(),
+                jellyfinUserId = session.userId,
+            )
+            _uiState.update { it.copy(busy = false) }
+            addAndActivateProfile(profile, "Connected profile '$cleanName'")
+        }
+    }
+
+    fun switchProfile(profileId: String) {
+        val state = _uiState.value
+        val profile = state.profiles.firstOrNull { it.id == profileId } ?: return
+        profileStore.saveProfiles(state.profiles, profileId)
+        _uiState.update {
+            it.copy(activeProfile = profile, message = "Switched to ${profile.name}", home = HomeData())
+        }
+        refresh()
+    }
+
+    private fun persistActiveProfile(updated: BreezeProfile) {
+        val state = _uiState.value
+        val profiles = state.profiles.map { if (it.id == updated.id) updated else it }
+        profileStore.saveProfiles(profiles, updated.id)
+        _uiState.update { it.copy(profiles = profiles, activeProfile = updated) }
+    }
+
+    private fun addAndActivateProfile(profile: BreezeProfile, message: String) {
+        val state = _uiState.value
+        val profiles = state.profiles + profile
+        profileStore.saveProfiles(profiles, profile.id)
+        _uiState.update {
+            it.copy(
+                profiles = profiles,
+                activeProfile = profile,
+                message = message,
+                imageToken = null,
+                home = HomeData(),
+            )
+        }
+        refresh()
+    }
+
+    fun launchApp(app: AppEntry): Boolean {
+        val context = getApplication<Application>()
+        return try {
+            context.startActivity(app.intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun launchWholphin(): Boolean {
+        val context = getApplication<Application>()
+        val intent = context.packageManager.getLaunchIntentForPackage(WHOLPHIN_PACKAGE) ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun loadApps() {
+        viewModelScope.launch {
+            val apps = withContext(Dispatchers.IO) { queryApps() }
+            _uiState.update { it.copy(apps = apps) }
+        }
+    }
+
+    private fun queryApps(): List<AppEntry> {
+        val context = getApplication<Application>()
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+        val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(intent, 0)
+        }
+        val seen = HashSet<String>()
+        val out = ArrayList<AppEntry>()
+        for (info in resolved) {
+            val activity = info.activityInfo ?: continue
+            val pkg = activity.packageName
+            if (pkg == context.packageName) continue
+            if (!seen.add(activity.name)) continue
+            val label = info.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+            val bitmap = try {
+                info.loadIcon(pm).toBitmap(128, 128).copy(Bitmap.Config.ARGB_8888, false)
+            } catch (_: Exception) {
+                null
+            }
+            val launch = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+                .setClassName(pkg, activity.name)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            out.add(AppEntry(label, pkg, bitmap, launch))
+        }
+        if (out.none { it.packageName == WHOLPHIN_PACKAGE }) {
+            pm.getLaunchIntentForPackage(WHOLPHIN_PACKAGE)?.let { launchIntent ->
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val appInfo = pm.getApplicationInfo(WHOLPHIN_PACKAGE, 0)
+                val label = appInfo.loadLabel(pm).toString()
+                val bitmap = try {
+                    appInfo.loadIcon(pm).toBitmap(128, 128).copy(Bitmap.Config.ARGB_8888, false)
+                } catch (_: Exception) {
+                    null
+                }
+                out.add(AppEntry(label, WHOLPHIN_PACKAGE, bitmap, launchIntent))
+            }
+        }
+        return out.sortedWith(
+            compareBy<AppEntry> {
+                when (it.packageName) {
+                    WHOLPHIN_PACKAGE -> 0
+                    JELLYFIN_PACKAGE -> 1
+                    else -> 2
+                }
+            }.thenBy { it.label.lowercase() },
+        )
+    }
+
+    companion object {
+        const val WHOLPHIN_PACKAGE = "com.github.damontecres.wholphin"
+        const val JELLYFIN_PACKAGE = "org.jellyfin.androidtv"
+    }
+}

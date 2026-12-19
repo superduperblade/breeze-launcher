@@ -5,7 +5,8 @@ Kotlin + Jetpack Compose for TV (Material 3).
 
 ## Build
 
-Prereqs: JDK 17+ (JDK 21 used), Android SDK platform 37.2 (`platforms;android-37.2`) + build-tools 37.0.0. `minSdk`/`targetSdk` stay 36 to match the Android 16 Pi 5 device image.
+Prereqs: JDK 17+ (JDK 21 used), Android SDK platform 37.2 (`platforms;android-37.2`) + build-tools 37.0.0.
+`minSdk`/`targetSdk` stay 36 to match the Android 16 Pi 5 device image.
 
 ```bash
 export ANDROID_HOME=/mnt/aosp/android-sdk
@@ -13,7 +14,21 @@ export ANDROID_HOME=/mnt/aosp/android-sdk
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Status: initial scaffold. Features (Jellyfin rows, profiles, app list, themes, remote input) are being implemented.
-Always "implemented, untested" until Phase 13 hardware testing.
+## Implemented (untested until Phase 13)
 
-Media client: **Wholphin** (`https://github.com/damontecres/Wholphin`, GPL-2.0) is the default Jellyfin client to be preinstalled; the launcher links media actions to Wholphin rather than the official Jellyfin app.
+- Compose for TV home screen: full-screen hero backdrop, Continue Watching and Latest Additions rows
+  loaded from the Jellyfin API, progress bars, dynamic Apps row.
+- D-pad focus navigation everywhere; first item focused automatically; Back never closes Home.
+- Jellyfin login (`/Users/AuthenticateByName`), resume/latest rows, authenticated image loading.
+- Jellyfin token encrypted with AES-GCM using a key in the Android Keystore (not stored in plaintext).
+- Profiles (local-only or Jellyfin-connected), profile switching, Settings overlay.
+- Two themes: Glass Dark and Airy Light (persisted).
+- Settings auto-update toggles (persisted) for both **Wholphin** (`com.github.damontecres.wholphin`)
+  and **Jellyfin** (`org.jellyfin.androidtv`). Both apps are listed in the Apps row when installed.
+  Actual updater engine (GitHub Releases API checks + installs) is a later phase.
+- Media card click launches Wholphin (preinstalled media client); Jellyfin app is also available in Apps.
+
+Media client: **Wholphin** (`https://github.com/damontecres/Wholphin`, GPL-2.0) is the default Jellyfin client;
+the official **Jellyfin for Android TV** app (`jellyfin/jellyfin-androidtv`) is kept as a second option.
+
+Status: implemented, untested. First-boot setup wizard will be a separate component in a later phase.
